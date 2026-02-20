@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jogo Pegue as Frutas - Mobile</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: linear-gradient(145deg, #1e3c72 0%, #2a5298 100%);
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+        }
+        .game-wrapper {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(8px);
+            border-radius: 40px;
+            padding: 20px 15px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            width: min(100%, 500px);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            aspect-ratio: 1/1;
+            border-radius: 30px;
+            background: #87CEEB;
+            box-shadow: inset 0 -5px 10px rgba(0,0,0,0.2), 0 10px 20px rgba(0,0,0,0.4);
+            border: 4px solid white;
+            touch-action: none; /* previne scroll ao arrastar */
+        }
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 15px 5px 10px;
+            color: white;
+            font-weight: bold;
+            text-shadow: 2px 2px 0 #1e3c72;
+            font-size: 1.5rem;
+        }
+        .score-box {
+            background: rgba(0,0,0,0.3);
+            padding: 8px 20px;
+            border-radius: 40px;
+            border: 2px solid white;
+            backdrop-filter: blur(4px);
+        }
+        #restartBtn {
+            background: #ffb347;
+            border: 2px solid white;
+            font-size: 1.3rem;
+            font-weight: bold;
+            color: #1e3c72;
+            padding: 8px 25px;
+            border-radius: 50px;
+            box-shadow: 0 5px 0 #b16400;
+            cursor: pointer;
+            transition: all 0.1s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            touch-action: manipulation;
+        }
+        #restartBtn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 #b16400;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            margin-top: 15px;
+            padding: 0 5px;
+        }
+        .arrow-btn {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(10px);
+            border: 3px solid white;
+            border-radius: 60px;
+            padding: 18px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 8px 0 rgba(0,0,0,0.3), 0 10px 20px rgba(0,0,0,0.3);
+            transition: all 0.05s linear;
+            touch-action: manipulation;
+            color: white;
+            font-size: 3rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .arrow-btn:active {
+            transform: translateY(6px);
+            box-shadow: 0 2px 0 rgba(0,0,0,0.3);
+        }
+        #gameOverMsg {
+            text-align: center;
+            color: #ffcccc;
+            font-size: 2.2rem;
+            font-weight: 900;
+            text-shadow: 4px 4px 0 #8b0000;
+            margin: 10px 0 0;
+            display: none;
+            letter-spacing: 2px;
+        }
+        /* esconde setas no desktop? Não, mas podemos deixar sempre visíveis */
+        @media (min-width: 800px) {
+            .controls {
+                display: flex; /* continua visível para clique */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <canvas id="gameCanvas" width="500" height="500"></canvas>
+        
+        <div class="info-panel">
+            <div class="score-box">
+                🍎 <span id="score">0</span>
+            </div>
+            <button id="restartBtn">↻</button>
+        </div>
+
+        <div id="gameOverMsg">💀 FIM DE JOGO 💀</div>
+
+        <div class="controls">
+            <div class="arrow-btn" id="btnLeft">←</div>
+            <div class="arrow-btn" id="btnRight">→</div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            // --- Elementos DOM ---
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const scoreSpan = document.getElementById('score');
+            const gameOverMsg = document.getElementById('gameOverMsg');
+            const restartBtn = document.getElementById('restartBtn');
+            const btnLeft = document.getElementById('btnLeft');
+            const btnRight = document.getElementById('btnRight');
+
+            // --- Dimensões lógicas fixas (internas) ---
+            const LARGURA = 500;
+            const ALTURA = 500;
+            const RAIO_ITEM = 12;
+            const LARGURA_BASE = 80;
+            const ALTURA_BASE = 20;
+            const Y_BASE = ALTURA - 45;      // posição Y da base
+            const VELOCIDADE_MIN = 1.8;
+            const VELOCIDADE_MAX = 3.5;
+            const INTERVALO_CRIACAO = 700;    // ms
+
+            // --- Variáveis de estado ---
+            let baseX = (LARGURA - LARGURA_BASE) / 2;
+            let itens = [];
+            let pontuacao = 0;
+            let jogoAtivo = false;
+            let animacaoId = null;
+            let ultimoCriado = 0;
+
+            // --- Controle de movimento (teclado e botões) ---
+            let moverEsquerda = false;
+            let moverDireita = false;
+
+            // --- Arrastar com toque / mouse ---
+            let arrastando = false;
+
+            // --- Funções auxiliares ---
+            function atualizarPontuacao() {
+                scoreSpan.textContent = pontuacao;
+            }
+
+            function mostrarGameOver(mostrar) {
+                gameOverMsg.style.display = mostrar ? 'block' : 'none';
+            }
+
+            // --- Desenho no canvas (igual antes, mas agora sem cursor) ---
+            function desenhar() {
+                ctx.clearRect(0, 0, LARGURA, ALTURA);
+
+                // grama
+                ctx.fillStyle = '#7ec850';
+                ctx.fillRect(0, ALTURA - 30, LARGURA, 30);
+
+                // cesta (base)
+                ctx.shadowColor = '#000';
+                ctx.shadowBlur = 10;
+                ctx.shadowOffsetY = 3;
+                ctx.fillStyle = '#8B4513';
+                ctx.beginPath();
+                ctx.roundRect(baseX, Y_BASE, LARGURA_BASE, ALTURA_BASE, 10);
+                ctx.fill();
+                ctx.fillStyle = '#a0522d';
+                ctx.beginPath();
+                ctx.roundRect(baseX + 5, Y_BASE - 5, LARGURA_BASE - 10, 8, 5);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // frutas
+                for (let item of itens) {
+                    ctx.shadowColor = '#000';
+                    ctx.shadowBlur = 8;
+                    ctx.shadowOffsetY = 2;
+                    ctx.beginPath();
+                    ctx.arc(item.x, item.y, RAIO_ITEM, 0, Math.PI * 2);
+                    ctx.fillStyle = item.cor;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    ctx.beginPath();
+                    ctx.arc(item.x - 3, item.y - 3, 3, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(item.x + 2, item.y - 2, 1.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#000';
+                    ctx.fill();
+                }
+
+                if (!jogoAtivo) {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                    ctx.fillRect(0, 0, LARGURA, ALTURA);
+                }
+            }
+
+            // roundRect helper
+            CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+                if (w < 2 * r) r = w / 2;
+                if (h < 2 * r) r = h / 2;
+                this.moveTo(x + r, y);
+                this.lineTo(x + w - r, y);
+                this.quadraticCurveTo(x + w, y, x + w, y + r);
+                this.lineTo(x + w, y + h - r);
+                this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+                this.lineTo(x + r, y + h);
+                this.quadraticCurveTo(x, y + h, x, y + h - r);
+                this.lineTo(x, y + r);
+                this.quadraticCurveTo(x, y, x + r, y);
+                return this;
+            };
+
+            // colisão círculo-retângulo
+            function colidiuBase(cx, cy, raio, retX, retY, retW, retH) {
+                let closestX = Math.max(retX, Math.min(cx, retX + retW));
+                let closestY = Math.max(retY, Math.min(cy, retY + retH));
+                let dx = cx - closestX;
+                let dy = cy - closestY;
+                return (dx * dx + dy * dy) < raio * raio;
+            }
+
+            // criar item
+            function criarItem() {
+                const cores = ['#e67e22', '#e74c3c', '#f1c40f', '#2ecc71', '#e91e63'];
+                const x = RAIO_ITEM + Math.random() * (LARGURA - 2 * RAIO_ITEM);
+                const velocidade = VELOCIDADE_MIN + Math.random() * (VELOCIDADE_MAX - VELOCIDADE_MIN);
+                const cor = cores[Math.floor(Math.random() * cores.length)];
+                itens.push({
+                    x: x,
+                    y: 0,
+                    vel: velocidade,
+                    cor: cor
+                });
+            }
+
+            // atualizar jogo
+            function atualizar(agora) {
+                if (!jogoAtivo) return;
+
+                // criar novos itens
+                if (agora - ultimoCriado > INTERVALO_CRIACAO) {
+                    criarItem();
+                    ultimoCriado = agora;
+                }
+
+                // mover base com teclado ou botões
+                const VEL_BASE = 5;
+                if (moverEsquerda) baseX = Math.max(0, baseX - VEL_BASE);
+                if (moverDireita) baseX = Math.min(LARGURA - LARGURA_BASE, baseX + VEL_BASE);
+
+                // atualizar itens
+                for (let i = itens.length - 1; i >= 0; i--) {
+                    const item = itens[i];
+                    item.y += item.vel;
+
+                    // game over se passou do chão
+                    if (item.y + RAIO_ITEM > ALTURA) {
+                        jogoAtivo = false;
+                        mostrarGameOver(true);
+                        return;
+                    }
+
+                    // colisão com a base
+                    if (colidiuBase(item.x, item.y, RAIO_ITEM, baseX, Y_BASE, LARGURA_BASE, ALTURA_BASE)) {
+                        itens.splice(i, 1);
+                        pontuacao++;
+                        atualizarPontuacao();
+                    }
+                }
+            }
+
+            // loop principal
+            function gameLoop(agora) {
+                if (!jogoAtivo) {
+                    desenhar();
+                    return;
+                }
+
+                atualizar(agora);
+                desenhar();
+                animacaoId = requestAnimationFrame(gameLoop);
+            }
+
+            // reiniciar
+            function reiniciarJogo() {
+                if (animacaoId) {
+                    cancelAnimationFrame(animacaoId);
+                    animacaoId = null;
+                }
+
+                itens = [];
+                pontuacao = 0;
+                baseX = (LARGURA - LARGURA_BASE) / 2;
+                jogoAtivo = true;
+                mostrarGameOver(false);
+                atualizarPontuacao();
+
+                ultimoCriado = performance.now() - INTERVALO_CRIACAO + 200;
+                animacaoId = requestAnimationFrame(gameLoop);
+            }
+
+            // --- Eventos de teclado (para desktop) ---
+            function teclaPressionada(e) {
+                if (e.key === 'ArrowLeft') {
+                    moverEsquerda = true;
+                    e.preventDefault();
+                } else if (e.key === 'ArrowRight') {
+                    moverDireita = true;
+                    e.preventDefault();
+                }
+            }
+            function teclaSolta(e) {
+                if (e.key === 'ArrowLeft') {
+                    moverEsquerda = false;
+                    e.preventDefault();
+                } else if (e.key === 'ArrowRight') {
+                    moverDireita = false;
+                    e.preventDefault();
+                }
+            }
+            window.addEventListener('keydown', teclaPressionada);
+            window.addEventListener('keyup', teclaSolta);
+
+            // --- Eventos de toque/arrastar no canvas (controle direto) ---
+            function handleTouchStart(e) {
+                e.preventDefault(); // impede scroll
+                const touch = e.touches[0];
+                if (!touch) return;
+                arrastando = true;
+                moverBasePorToque(touch);
+            }
+
+            function handleTouchMove(e) {
+                e.preventDefault();
+                if (!arrastando || !jogoAtivo) return;
+                const touch = e.touches[0];
+                if (touch) moverBasePorToque(touch);
+            }
+
+            function handleTouchEnd(e) {
+                e.preventDefault();
+                arrastando = false;
+            }
+
+            // converte coordenada do toque para posição no canvas e move a base
+            function moverBasePorToque(toque) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;   // proporção canvas lógico / tamanho exibido
+                const touchX = (toque.clientX - rect.left) * scaleX;
+                // limita ao tamanho da base
+                let novaX = touchX - LARGURA_BASE / 2;
+                novaX = Math.max(0, Math.min(LARGURA - LARGURA_BASE, novaX));
+                baseX = novaX;
+            }
+
+            // para mouse (opcional, simulando toque)
+            function handleMouseDown(e) {
+                e.preventDefault();
+                arrastando = true;
+                moverBasePorMouse(e);
+            }
+            function handleMouseMove(e) {
+                e.preventDefault();
+                if (!arrastando || !jogoAtivo) return;
+                moverBasePorMouse(e);
+            }
+            function handleMouseUp(e) {
+                e.preventDefault();
+                arrastando = false;
+            }
+            function moverBasePorMouse(evento) {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const mouseX = (evento.clientX - rect.left) * scaleX;
+                let novaX = mouseX - LARGURA_BASE / 2;
+                novaX = Math.max(0, Math.min(LARGURA - LARGURA_BASE, novaX));
+                baseX = novaX;
+            }
+
+            // registra eventos de toque e mouse no canvas
+            canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+            canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+            canvas.addEventListener('touchend', handleTouchEnd);
+            canvas.addEventListener('touchcancel', handleTouchEnd);
+
+            canvas.addEventListener('mousedown', handleMouseDown);
+            canvas.addEventListener('mousemove', handleMouseMove);
+            canvas.addEventListener('mouseup', handleMouseUp);
+            canvas.addEventListener('mouseleave', handleMouseUp); // se sair do canvas
+
+            // impede menu de contexto no canvas
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            // --- Botões de seta (para mobile e clique) ---
+            btnLeft.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                moverEsquerda = true;
+            });
+            btnLeft.addEventListener('mouseup', () => { moverEsquerda = false; });
+            btnLeft.addEventListener('mouseleave', () => { moverEsquerda = false; });
+            btnLeft.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                moverEsquerda = true;
+            }, { passive: false });
+            btnLeft.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                moverEsquerda = false;
+            });
+            btnLeft.addEventListener('touchcancel', (e) => {
+                e.preventDefault();
+                moverEsquerda = false;
+            });
+
+            btnRight.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                moverDireita = true;
+            });
+            btnRight.addEventListener('mouseup', () => { moverDireita = false; });
+            btnRight.addEventListener('mouseleave', () => { moverDireita = false; });
+            btnRight.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                moverDireita = true;
+            }, { passive: false });
+            btnRight.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                moverDireita = false;
+            });
+            btnRight.addEventListener('touchcancel', (e) => {
+                e.preventDefault();
+                moverDireita = false;
+            });
+
+            // botão reiniciar
+            restartBtn.addEventListener('click', reiniciarJogo);
+            restartBtn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                reiniciarJogo();
+            });
+
+            // Iniciar jogo
+            window.addEventListener('load', () => {
+                reiniciarJogo();
+                // garantir foco não é necessário no mobile, mas previnimos rolagem
+            });
+
+            // Prevenir rolagem da página com setas (já feito)
+            // Prevenir comportamento padrão de teclas no canvas
+            canvas.setAttribute('tabindex', '0');  // opcional, mas não necessário
+        })();
+    </script>
+</body>
+</html>
